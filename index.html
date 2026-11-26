@@ -631,7 +631,7 @@
   // Version de CETTE page — la même que VERSION dans sw.js, à incrémenter
   // ensemble (le banc serveur le vérifie). Affichée sous le titre avec celle du
   // registre, pour voir si le téléphone a bien quitté l'ancienne page.
-  var VERSION_PAGE = 'v15';
+  var VERSION_PAGE = 'v16';
 
   var URL_API_DEFAUT = 'https://script.google.com/macros/s/AKfycbwl4wyUyxOyrWVtXVvjoS-7LMqAULNaNBCAUdBZxRYTlFF3OVkjE0mWifOiG6oqK_h5Xg/exec';
 
@@ -1977,7 +1977,8 @@
   function afficherFormulaire(data) {
     listes = data;
     document.getElementById('version').textContent = 'Page ' + VERSION_PAGE
-      + (data.versionRegistre ? ' · Registre @' + data.versionRegistre : '');
+      + (data.versionRegistre ? ' · Registre @' + data.versionRegistre
+        + (data.dateVersionRegistre ? ' — ' + data.dateVersionRegistre : '') : '');
     document.getElementById('chargement').style.display = 'none';
     document.getElementById('formulaire').style.display = 'flex';
     remplirSelectPointDeVente(document.getElementById('pointDeVente'));

@@ -184,6 +184,7 @@
 <header>
   <h1><span class="ek">EKAYE</span> — Envoi en dépôt</h1>
   <div class="sous" id="sous">Chargement du stock…</div>
+  <div class="sous version" id="versionPage">Page v16</div>
 </header>
 
 <div id="bandeau" class="bandeau err" hidden></div>
@@ -248,6 +249,7 @@
 </div>
 
 <script>
+  var VERSION_PAGE = 'v16';
   /* ══ Constantes partagées avec la page de vente et le pointage ═══════════ */
   var TYPE_SERIE = 'Série';
   var CLE_STOCKAGE = 'ekaye_vente_cle';
@@ -360,6 +362,10 @@
 
     appelApi('getEnvoi', cle, null).then(function(data) {
       donnees = data;
+      // Le registre qui vient de répondre, avec la date de son déploiement (26/11).
+      document.getElementById('versionPage').textContent = 'Page ' + VERSION_PAGE
+        + (data && data.versionRegistre ? ' · Registre @' + data.versionRegistre
+          + (data.dateVersionRegistre ? ' — ' + data.dateVersionRegistre : '') : '');
       stockAnnonce = 'Stock au ' + (data.genereLe || '?');
       majSousTitre();
       preparerEcranPrepa();

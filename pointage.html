@@ -44,6 +44,12 @@
       border-left: 2px solid var(--border); border-radius: 8px; padding: 10px 12px;
       margin-bottom: 8px; line-height: 1.6; }
     .aide strong { color: var(--text-2); }
+    .aide summary { cursor: pointer; list-style: none; color: var(--text-2); font-weight: 600; }
+    .aide summary::-webkit-details-marker { display: none; }
+    .aide summary::before { content: '▸'; display: inline-block; margin-right: 6px; transition: transform .15s; }
+    .aide[open] summary { margin-bottom: 6px; }
+    .aide[open] summary::before { transform: rotate(90deg); }
+    .sub.version { margin-top: -12px; font-size: 11px; }
 
     .anomalie { font-size: 12px; color: var(--orange); background: rgba(224,160,90,0.08);
       border-left: 2px solid rgba(224,160,90,0.5); border-radius: 8px; padding: 10px 12px;
@@ -312,6 +318,7 @@
 
   <h1>Pointage d'inventaire</h1>
   <p class="sub" id="introduction">Scannez l'étiquette de chaque pièce, ou touchez sa ligne. <span id="genere"></span></p>
+  <p class="sub version" id="versionPage">Page v16</p>
 
   <div class="perime" id="perime" hidden>
     <div class="perime-titre">⚠ Chiffres périmés</div>
@@ -324,7 +331,11 @@
 
   <!-- ── Écran 1 : le choix ─────────────────────────────────────────────── -->
   <section id="ecranChoix" hidden>
-    <div class="aide">
+    <!-- Repliée sur téléphone, dépliée sur ordinateur (26/11), comme l'aide de
+         l'inventaire : sur un écran de téléphone, elle repoussait le choix du dépôt
+         sous la ligne de flottaison. -->
+    <details class="aide" id="aide">
+      <summary>Comment ça marche</summary>
       L'<strong>Inventaire par dépôt</strong> dit ce qui <strong>devrait</strong> être là.
       Cette page-ci sert à vérifier ce qui y est <strong>vraiment</strong> : choisissez un
       dépôt, puis <strong>scannez l'étiquette</strong> de chaque pièce à mesure que vous la
@@ -333,7 +344,7 @@
       une pièce vendue, ou attendue dans un autre dépôt.
       <br>Le stock n'est jamais modifié. Le pointage se garde dans le téléphone : vous pouvez
       être interrompu et reprendre plus tard, même sans réseau.
-    </div>
+    </details>
 
     <h2 class="section">Quel dépôt ?</h2>
     <div class="choix" id="choixDepot"></div>
@@ -553,7 +564,22 @@
       });
   }
 
+  // Version de la page, et du registre qui vient de répondre — jamais celle d'un cache.
+  var VERSION_PAGE = 'v16';
+  function afficherVersion(data, horsLigne) {
+    document.getElementById('versionPage').textContent = 'Page ' + VERSION_PAGE
+      + (!horsLigne && data && data.versionRegistre ? ' · Registre @' + data.versionRegistre
+        + (data.dateVersionRegistre ? ' — ' + data.dateVersionRegistre : '') : '');
+  }
+
+  function ouvrirAideSurGrandEcran() {
+    var aide = document.getElementById('aide');
+    if (aide) aide.open = window.matchMedia ? window.matchMedia('(min-width: 700px)').matches : true;
+  }
+  ouvrirAideSurGrandEcran();
+
   function recevoir(data, horsLigne) {
+    afficherVersion(data, horsLigne);
     donnees = data || {};
     donnees.depots = donnees.depots || [];
     donnees.lignes = donnees.lignes || [];
