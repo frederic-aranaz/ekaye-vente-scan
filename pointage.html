@@ -24,6 +24,9 @@
       --font: 'Segoe UI', system-ui, -apple-system, Arial, sans-serif;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    /* Bannière EKAYE en tête, bord à bord (annule le padding de 16 px du body), comme la page de vente */
+    .banniere { display: block; width: calc(100% + 32px); max-width: none; margin: -16px -16px 14px;
+      max-height: 180px; object-fit: cover; }
     body {
       font-family: var(--font); background: var(--bg); color: var(--text);
       padding: 16px; max-width: 760px; margin: 0 auto;
@@ -316,9 +319,11 @@
 </head>
 <body>
 
+  <img class="banniere" src="banniere.jpg" alt="EKAYE — Luminaire en vitrail sur mesure à Libourne">
+
   <h1>Pointage d'inventaire</h1>
   <p class="sub" id="introduction">Scannez l'étiquette de chaque pièce, ou touchez sa ligne. <span id="genere"></span></p>
-  <p class="sub version" id="versionPage">Page v17</p>
+  <p class="sub version" id="versionPage">Page v18 · 07/12/2026 13:21</p>
 
   <div class="perime" id="perime" hidden>
     <div class="perime-titre">⚠ Chiffres périmés</div>
@@ -565,9 +570,10 @@
   }
 
   // Version de la page, et du registre qui vient de répondre — jamais celle d'un cache.
-  var VERSION_PAGE = 'v17';
+  var VERSION_PAGE = 'v18';
+  var DATE_PAGE = '07/12/2026 13:21';   // date et heure de la publication, à changer avec VERSION_PAGE
   function afficherVersion(data, horsLigne) {
-    document.getElementById('versionPage').textContent = 'Page ' + VERSION_PAGE
+    document.getElementById('versionPage').textContent = 'Page ' + VERSION_PAGE + ' · ' + DATE_PAGE
       + (!horsLigne && data && data.versionRegistre ? ' · Registre @' + data.versionRegistre
         + (data.dateVersionRegistre ? ' — ' + data.dateVersionRegistre : '') : '');
   }

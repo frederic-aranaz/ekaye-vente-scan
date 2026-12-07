@@ -31,6 +31,9 @@
       --font: 'Segoe UI', system-ui, -apple-system, Arial, sans-serif;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    /* Bannière EKAYE en tête, bord à bord (annule le padding de 16 px du body), comme la page de vente */
+    .banniere { display: block; width: calc(100% + 32px); max-width: none; margin: -16px -16px 14px;
+      max-height: 180px; object-fit: cover; }
     body {
       font-family: var(--font); background: var(--bg); color: var(--text);
       padding: 16px; max-width: 760px; margin: 0 auto; padding-bottom: 120px;
@@ -181,10 +184,12 @@
 </head>
 <body>
 
+<img class="banniere" src="banniere.jpg" alt="EKAYE — Luminaire en vitrail sur mesure à Libourne">
+
 <header>
   <h1><span class="ek">EKAYE</span> — Envoi en dépôt</h1>
   <div class="sous" id="sous">Chargement du stock…</div>
-  <div class="sous version" id="versionPage">Page v16</div>
+  <div class="sous version" id="versionPage">Page v17 · 07/12/2026 13:21</div>
 </header>
 
 <div id="bandeau" class="bandeau err" hidden></div>
@@ -249,7 +254,8 @@
 </div>
 
 <script>
-  var VERSION_PAGE = 'v16';
+  var VERSION_PAGE = 'v17';
+  var DATE_PAGE = '07/12/2026 13:21';   // date et heure de la publication, à changer avec VERSION_PAGE
   /* ══ Constantes partagées avec la page de vente et le pointage ═══════════ */
   var TYPE_SERIE = 'Série';
   var CLE_STOCKAGE = 'ekaye_vente_cle';
@@ -363,7 +369,7 @@
     appelApi('getEnvoi', cle, null).then(function(data) {
       donnees = data;
       // Le registre qui vient de répondre, avec la date de son déploiement (26/11).
-      document.getElementById('versionPage').textContent = 'Page ' + VERSION_PAGE
+      document.getElementById('versionPage').textContent = 'Page ' + VERSION_PAGE + ' · ' + DATE_PAGE
         + (data && data.versionRegistre ? ' · Registre @' + data.versionRegistre
           + (data.dateVersionRegistre ? ' — ' + data.dateVersionRegistre : '') : '');
       stockAnnonce = 'Stock au ' + (data.genereLe || '?');
