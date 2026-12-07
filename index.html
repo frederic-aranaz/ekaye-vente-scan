@@ -612,7 +612,7 @@
   // Version de CETTE page — la même que VERSION dans sw.js, à incrémenter
   // ensemble (le banc serveur le vérifie). Affichée sous le titre avec celle du
   // registre, pour voir si le téléphone a bien quitté l'ancienne page.
-  var VERSION_PAGE = 'v18';
+  var VERSION_PAGE = 'v19';
 
   var URL_API_DEFAUT = 'https://script.google.com/macros/s/AKfycbwl4wyUyxOyrWVtXVvjoS-7LMqAULNaNBCAUdBZxRYTlFF3OVkjE0mWifOiG6oqK_h5Xg/exec';
 
@@ -772,6 +772,13 @@
         // Un refus de clé remonte par .catch (voir appelApi), jamais ici : un
         // resultat.erreur à ce stade est donc toujours une erreur de validation
         // définitive (total incohérent, chèque déjà utilisé...), pas un problème réseau.
+        // Sauf `passagere` (registre v163 : son verrou tenu ailleurs, rien d'écrit) :
+        // traité comme une coupure — on s'arrête là, la vente reste en file sans erreur.
+        if (resultat && resultat.passagere === true) {
+          envoiFileEnCours = false;
+          afficherFileAttente();
+          return;
+        }
         if (resultat && resultat.erreur) {
           var f = fileAttente();
           var v = f.find(function(x) { return x.idPanier === idPanier; });
@@ -1630,6 +1637,17 @@
 
     appelApi('enregistrerVentePanier', donneesVente)
     .then(function(resultat) {
+      // Registre occupé (v163 : une autre écriture tient son verrou) : rien n'a été
+      // écrit. Mise de côté comme sans réseau, la file la renverra sous le même idPanier.
+      if (resultat && resultat.passagere === true) {
+        mettreVenteEnAttente(donneesVente);
+        afficherMessage(
+          'Registre occupé : la vente a été mise de côté sur ce téléphone, elle partira automatiquement dans quelques minutes.',
+          'attente'
+        );
+        rechargerStockPuisReinitialiser();
+        return;
+      }
       if (resultat && resultat.erreur) {
         afficherMessage('Erreur : ' + resultat.erreur, 'erreur');
         bouton.disabled = false;

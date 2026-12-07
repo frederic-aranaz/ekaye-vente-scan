@@ -11,7 +11,7 @@
    remplacés, et les téléphones qui ont déjà installé la page gardent l'ancienne
    version indéfiniment. C'est la seule ligne à ne jamais oublier de toucher.
    ───────────────────────────────────────────────────────────────────────────── */
-const VERSION = 'v18';  // v18 : liens « Envoi en dépôt » et « Pointage » retirés de la page de vente, le Portail les porte (27/11/2026)
+const VERSION = 'v19';  // v19 : registre occupé (v163) → vente mise en file, plus jamais « Erreur » (07/12/2026)
 // v12 : retrait de pieces d un envoi par scan QR (28/10/2026)
 // v10 : moyen de paiement Qonto (10/10/2026)
 // v9 : saisie a la main en plus du scan (10/10/2026)
