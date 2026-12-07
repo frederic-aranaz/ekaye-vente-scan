@@ -8,7 +8,235 @@
        d'un autre domaine ne se met en cache que sous forme de réponse "opaque",
        dont on ne peut vérifier ni le succès ni le contenu. Sans copie locale, le
        scan caméra serait mort hors-ligne alors que tout le reste fonctionnerait. -->
-  <script src="html5-qrcode.min.js"></script>
+  <script>
+/* SAISIE-ASSISTEE:DEBUT — module commun EKAYE v1 (07/12/2026). Ne pas modifier dans une page :
+   source unique outils/saisie-assistee.js, recopié par « node outils/injecter-saisie-assistee.js <page> ».
+   Règle permanente (skill champs-adresse-et-date) :
+   - tout champ date ouvre le calendrier d'un appui n'importe où dans le champ (automatique) ;
+   - SaisieAssistee.adresse(champ, options) : suggestions en tapant — lieux connus de l'appli,
+     puis adresses de la Base Adresse Nationale (data.geopf.fr, sans clé), autour de Libourne.
+   options : locales(saisie) → [{ valeur, sous, type, donnees }] · rue / ville / cp : champs (ou id) à
+   remplir depuis une adresse BAN (le champ principal reçoit alors « n° rue ») · villeAvecCp : la ville
+   reçoit « 33500 Libourne » · communes : chercher des communes (champ ville seul) · choisi(s) : rappel. */
+var SaisieAssistee = (function () {
+  'use strict';
+  var URL_BAN = 'https://data.geopf.fr/geocodage/search';
+  var AUTOUR = '&lat=44.915&lon=-0.243';   // Libourne : les adresses proches d'abord
+  var cache = {};
+
+  function el(x) { return typeof x === 'string' ? document.getElementById(x) : x; }
+  function echapper(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function simple(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+
+  /* ── Champs date : un appui n'importe où ouvre le calendrier (sinon seule l'icône le fait).
+     Délégué au document : vaut aussi pour les champs ajoutés plus tard. showPicker absent → saisie libre. */
+  var TYPES_DATE = { date: 1, 'datetime-local': 1, month: 1, week: 1, time: 1 };
+  document.addEventListener('click', function (e) {
+    var c = e.target;
+    if (!c || c.tagName !== 'INPUT' || !TYPES_DATE[c.type] || c.disabled || c.readOnly) return;
+    try { if (c.showPicker) c.showPicker(); } catch (err) {}
+  });
+  (function () {
+    var st = document.createElement('style');
+    st.textContent =
+      'input[type=date],input[type=datetime-local],input[type=month],input[type=week],input[type=time]{cursor:pointer}' +
+      '.sa-liste{position:absolute;z-index:9999;max-height:300px;overflow-y:auto;border-radius:10px;' +
+      'box-shadow:0 8px 24px rgba(0,0,0,.35);border:1px solid rgba(201,136,42,.7);text-align:left;box-sizing:border-box}' +
+      '.sa-liste button{display:block;width:100%;text-align:left;padding:9px 12px;min-height:44px;background:none;border:0;' +
+      'border-bottom:1px solid rgba(128,128,128,.25);color:inherit;font:inherit;font-size:14px;cursor:pointer;box-sizing:border-box}' +
+      '.sa-liste button:last-child{border-bottom:0}' +
+      '.sa-liste button.sa-choisi,.sa-liste button:hover{background:rgba(201,136,42,.2)}' +
+      '.sa-sous{display:block;font-size:11px;opacity:.65;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+      '.sa-type{float:right;font-size:10px;color:#c9882a;text-transform:uppercase;letter-spacing:.4px;margin-left:8px}' +
+      '.sa-info{padding:8px 12px;font-size:12px;opacity:.7}';
+    (document.head || document.documentElement).appendChild(st);
+  })();
+
+  function chercherBan(q, communes) {
+    q = q.trim();
+    var cle = (communes ? 'c:' : 'a:') + q;
+    if (q.length < 3) return Promise.resolve([]);
+    if (cache[cle]) return Promise.resolve(cache[cle]);
+    var url = URL_BAN + '?index=address&autocomplete=1&limit=' + (communes ? 6 : 5) + AUTOUR +
+      (communes ? '&type=municipality' : '') + '&q=' + encodeURIComponent(q);
+    return fetch(url).then(function (r) { return r.ok ? r.json() : { features: [] }; }).then(function (j) {
+      var res = (j.features || []).map(function (f) {
+        var p = f.properties || {};
+        return { valeur: communes ? p.city || p.name : p.label, sous: communes ? p.postcode + ' · ' + (p.context || '') : p.context || '',
+                 type: communes ? 'Commune' : 'Adresse', ban: p };
+      }).filter(function (s) { return s.valeur; });
+      cache[cle] = res;
+      return res;
+    }).catch(function () { return null; });
+  }
+
+  /* ── Champ adresse : liste maison sous le champ (le <datalist> est capricieux sur téléphone) ── */
+  function adresse(champ, opt) {
+    champ = el(champ);
+    if (!champ || champ.dataset.saisieAssistee) return;
+    champ.dataset.saisieAssistee = '1';
+    opt = opt || {};
+    champ.removeAttribute('list');
+    champ.setAttribute('autocomplete', 'off');
+    champ.setAttribute('role', 'combobox');
+    champ.setAttribute('aria-autocomplete', 'list');
+    champ.setAttribute('aria-expanded', 'false');
+    var liste = document.createElement('div');
+    liste.className = 'sa-liste';
+    liste.setAttribute('role', 'listbox');
+    liste.hidden = true;
+    champ.parentNode.insertBefore(liste, champ.nextSibling);
+    var etat = { items: [], index: -1, n: 0, minuterie: null };
+
+    function placer() {
+      // Même parent que le champ : ses offsetTop/Left sont dans le même repère que la liste.
+      // Fond : celui du champ, sinon (champ transparent ou voilé) le premier fond opaque des
+      // parents, puis celui de la page ; jamais un blanc par défaut sous un texte clair.
+      var cs = getComputedStyle(champ), fond = '', x = champ;
+      while (x && x.nodeType === 1 && !fond) {
+        var m = getComputedStyle(x).backgroundColor.match(/rgba?\(([^)]+)\)/);
+        if (m) {
+          var v = m[1].split(',').map(Number);
+          if (v.length < 4 || v[3] >= 0.85) fond = 'rgb(' + v[0] + ',' + v[1] + ',' + v[2] + ')';
+        }
+        x = x.parentElement;
+      }
+      if (!fond) {
+        // Aucun fond posé : déduire du texte (texte clair → page sombre)
+        var t = (cs.color.match(/\d+/g) || [0, 0, 0]).map(Number);
+        fond = (t[0] + t[1] + t[2]) / 3 > 140 ? '#1e1b17' : '#fff';
+      }
+      liste.style.background = fond;
+      liste.style.color = cs.color;
+      liste.style.fontFamily = cs.fontFamily;
+      liste.style.left = champ.offsetLeft + 'px';
+      liste.style.top = (champ.offsetTop + champ.offsetHeight + 4) + 'px';
+      liste.style.width = Math.max(champ.offsetWidth, 240) + 'px';
+    }
+    function dessiner(items, info) {
+      etat.items = items; etat.index = -1;
+      if (!items.length && !info) { fermer(); return; }
+      liste.innerHTML = items.map(function (s, i) {
+        return '<button type="button" role="option" data-i="' + i + '"><span class="sa-type">' + echapper(s.type || '') + '</span>' +
+          echapper(s.valeur) + (s.sous ? '<span class="sa-sous">' + echapper(s.sous) + '</span>' : '') + '</button>';
+      }).join('') + (info ? '<div class="sa-info">' + echapper(info) + '</div>' : '');
+      placer();
+      liste.hidden = false;
+      champ.setAttribute('aria-expanded', 'true');
+    }
+    function fermer() {
+      clearTimeout(etat.minuterie); etat.n++;
+      liste.hidden = true;
+      champ.setAttribute('aria-expanded', 'false');
+      etat.items = []; etat.index = -1;
+    }
+    function locales(saisie) {
+      if (!opt.locales) return [];
+      var mots = simple(saisie).split(/\s+/).filter(Boolean);
+      var res = [];
+      try { res = opt.locales(saisie) || []; } catch (e) { res = []; }
+      return res.filter(function (s) {
+        var t = simple(s.valeur + ' ' + (s.sous || ''));
+        return mots.every(function (m) { return t.indexOf(m) >= 0; });
+      }).slice(0, mots.length ? 6 : 8);
+    }
+    function proposer(tout) {
+      var saisie = tout ? '' : champ.value;
+      var loc = locales(saisie);
+      var n = ++etat.n;
+      clearTimeout(etat.minuterie);
+      if (saisie.trim().length < 3) { dessiner(loc); return; }
+      dessiner(loc, opt.communes ? 'Recherche de communes…' : 'Recherche d\'adresses…');
+      etat.minuterie = setTimeout(function () {
+        chercherBan(saisie, opt.communes).then(function (ban) {
+          if (n !== etat.n) return;
+          var deja = {};
+          loc.forEach(function (s) { deja[simple(s.valeur)] = true; });
+          var items = loc.concat((ban || []).filter(function (s) { return !deja[simple(s.valeur)]; }));
+          dessiner(items, ban === null ? 'Adresses indisponibles (réseau) : la saisie libre reste possible.' : (items.length ? '' : 'Aucune suggestion : garde ta saisie.'));
+        });
+      }, 250);
+    }
+    function declencher(c) {
+      c.dispatchEvent(new Event('input', { bubbles: true }));
+      c.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    function choisir(i) {
+      var s = etat.items[i];
+      if (!s) return;
+      var p = s.ban, rue = el(opt.rue), ville = el(opt.ville), cp = el(opt.cp);
+      fermer();
+      if (p && !opt.communes && (ville || cp || rue)) {
+        // Adresse découpée : n° + rue dans le champ rue (ou le champ lui-même), la commune à part
+        var ligne = p.type === 'municipality' ? '' : (p.name || '');
+        (rue || champ).value = ligne;
+        if (rue && rue !== champ) champ.value = s.valeur;
+        if (ville) ville.value = opt.villeAvecCp ? p.postcode + ' ' + p.city : p.city;
+        if (cp) cp.value = p.postcode || '';
+        // « change » seulement : un « input » ouvrirait les propres suggestions de la page sur ces champs
+        [rue, ville, cp].forEach(function (c) { if (c && c !== champ) c.dispatchEvent(new Event('change', { bubbles: true })); });
+      } else if (p && opt.communes && opt.villeAvecCp) {
+        champ.value = p.postcode + ' ' + p.city;
+      } else {
+        champ.value = s.valeur;
+      }
+      declencher(champ);
+      if (opt.choisi) { try { opt.choisi(s); } catch (e) {} }
+    }
+    function surligner(i) {
+      var b = liste.querySelectorAll('[data-i]');
+      if (!b.length) return;
+      etat.index = (i + b.length) % b.length;
+      Array.prototype.forEach.call(b, function (x, k) { x.classList.toggle('sa-choisi', k === etat.index); });
+      b[etat.index].scrollIntoView({ block: 'nearest' });
+    }
+
+    champ.addEventListener('input', function (e) { if (e.isTrusted !== false) proposer(false); });
+    champ.addEventListener('focus', function () {
+      // Texte sélectionné (la frappe remplace la valeur pré-remplie) et liste des lieux connus
+      setTimeout(function () { if (document.activeElement === champ) champ.select(); }, 0);
+      if (opt.locales) proposer(true);
+    });
+    champ.addEventListener('keydown', function (e) {
+      if (liste.hidden) return;
+      if (e.key === 'ArrowDown') { e.preventDefault(); surligner(etat.index + 1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); surligner(etat.index - 1); }
+      else if (e.key === 'Enter' && etat.index >= 0) { e.preventDefault(); choisir(etat.index); }
+      else if (e.key === 'Escape') fermer();
+    });
+    // pointerdown + preventDefault : le champ garde le focus, le choix passe avant le blur
+    liste.addEventListener('pointerdown', function (e) { e.preventDefault(); });
+    liste.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-i]');
+      if (b) choisir(Number(b.getAttribute('data-i')));
+    });
+    champ.addEventListener('blur', function () { setTimeout(fermer, 150); });
+    window.addEventListener('resize', function () { if (!liste.hidden) placer(); });
+  }
+
+  /* Sans JS dans la page : <input data-adresse> (adresse complète), data-adresse="commune",
+     data-adresse-ville="id", data-adresse-cp="id", data-adresse-ville-cp (ville = « CP Ville »).
+     Branché au premier toucher : vaut aussi pour les champs créés plus tard (listes, fiches…). */
+  document.addEventListener('focusin', function (e) {
+    var c = e.target;
+    if (!c || c.tagName !== 'INPUT' || !c.hasAttribute('data-adresse') || c.dataset.saisieAssistee) return;
+    adresse(c, {
+      communes: c.getAttribute('data-adresse') === 'commune',
+      ville: c.getAttribute('data-adresse-ville') || null,
+      cp: c.getAttribute('data-adresse-cp') || null,
+      villeAvecCp: c.hasAttribute('data-adresse-ville-cp')
+    });
+  });
+
+  return { adresse: adresse, chercherBan: chercherBan };
+})();
+/* SAISIE-ASSISTEE:FIN */
+</script>
+<script src="html5-qrcode.min.js"></script>
 
   <!-- Application installable, et surtout ouvrable sans réseau (voir sw.js). -->
   <link rel="manifest" href="manifest.webmanifest">
@@ -537,7 +765,8 @@
           <span class="fi">🏠</span>
           <div class="fb">
             <div class="fl">Adresse</div>
-            <input type="text" id="clientAdresse" class="fv" placeholder="12 rue des Lilas">
+            <input type="text" id="clientAdresse" class="fv" placeholder="12 rue des Lilas — tape pour chercher"
+                   data-adresse data-adresse-cp="clientCodePostal" data-adresse-ville="clientVille">
           </div>
         </div>
         <div style="position:relative">
@@ -612,8 +841,8 @@
   // Version de CETTE page — la même que VERSION dans sw.js, à incrémenter
   // ensemble (le banc serveur le vérifie). Affichée sous le titre avec celle du
   // registre, pour voir si le téléphone a bien quitté l'ancienne page.
-  var VERSION_PAGE = 'v20';
-  var DATE_PAGE = '07/12/2026 13:21';   // date et heure de la publication, à changer avec VERSION_PAGE
+  var VERSION_PAGE = 'v21';
+  var DATE_PAGE = '07/12/2026 14:16';   // date et heure de la publication, à changer avec VERSION_PAGE
 
   var URL_API_DEFAUT = 'https://script.google.com/macros/s/AKfycbwl4wyUyxOyrWVtXVvjoS-7LMqAULNaNBCAUdBZxRYTlFF3OVkjE0mWifOiG6oqK_h5Xg/exec';
 
