@@ -384,6 +384,10 @@ var SaisieAssistee = (function () {
     }
     .ville-suggestions button:last-child { border-bottom: none; }
     .ville-suggestions button:active, .ville-suggestions button:hover { background: rgba(226,169,90,0.12); }
+    /* v23 : la liste du carnet prend sa place SOUS le prénom au lieu de flotter par-dessus.
+       Flottante, elle recouvrait l'encart du bon de commande qui s'ouvre au même moment
+       (même nom tapé) ; dans le flux, elle pousse l'encart vers le bas le temps du choix. */
+    .contact-suggestions { position: static; margin: 4px 14px 6px; }
     .contact-suggestions .detail {
       display: block; margin-top: 2px;
       color: var(--text-3); font-size: 12px;
@@ -870,8 +874,8 @@ var SaisieAssistee = (function () {
   // Version de CETTE page — la même que VERSION dans sw.js, à incrémenter
   // ensemble (le banc serveur le vérifie). Affichée sous le titre avec celle du
   // registre, pour voir si le téléphone a bien quitté l'ancienne page.
-  var VERSION_PAGE = 'v22';
-  var DATE_PAGE = '08/12/2026 16:07';   // date et heure de la publication, à changer avec VERSION_PAGE
+  var VERSION_PAGE = 'v23';
+  var DATE_PAGE = '08/12/2026 20:35';   // date et heure de la publication, à changer avec VERSION_PAGE
 
   var URL_API_DEFAUT = 'https://script.google.com/macros/s/AKfycbwl4wyUyxOyrWVtXVvjoS-7LMqAULNaNBCAUdBZxRYTlFF3OVkjE0mWifOiG6oqK_h5Xg/exec';
 
