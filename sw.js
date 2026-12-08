@@ -11,7 +11,7 @@
    remplacés, et les téléphones qui ont déjà installé la page gardent l'ancienne
    version indéfiniment. C'est la seule ligne à ne jamais oublier de toucher.
    ───────────────────────────────────────────────────────────────────────────── */
-const VERSION = 'v21';  // v21 : saisie automatique de l'adresse client (BAN), calendrier d'un appui sur les dates (07/12/2026) · v20 : bannière EKAYE en tête du pointage et de l'envoi, date-heure sous le titre (07/12/2026) · v19 : registre occupé (v163) → vente mise en file, plus jamais « Erreur » (07/12/2026)
+const VERSION = 'v22';  // v22 : encart du bon de commande en attente de solde (Découverte), supplément au bon (08/12/2026) · v21 : saisie automatique de l'adresse client (BAN), calendrier d'un appui sur les dates (07/12/2026) · v20 : bannière EKAYE en tête du pointage et de l'envoi, date-heure sous le titre (07/12/2026) · v19 : registre occupé (v163) → vente mise en file, plus jamais « Erreur » (07/12/2026)
 // v12 : retrait de pieces d un envoi par scan QR (28/10/2026)
 // v10 : moyen de paiement Qonto (10/10/2026)
 // v9 : saisie a la main en plus du scan (10/10/2026)

@@ -481,6 +481,32 @@ var SaisieAssistee = (function () {
     .t-amt { font-size: 26px; font-weight: 700; color: var(--ek-dark); letter-spacing: -0.02em; }
 
     /* ── Chips paiement ── */
+    /* ── Bon de commande en attente de solde (v22) ── */
+    .bons-dec { padding: 0 14px 6px; }
+    .bon-dec {
+      padding: 12px 13px; margin: 8px 0;
+      background: rgba(201,136,42,0.10); border: 1px solid rgba(201,136,42,0.55);
+      border-radius: 9px; font-size: 13.5px; line-height: 1.5; color: var(--text);
+    }
+    .bon-dec strong { color: var(--ek-dark); font-size: 16px; }
+    .bon-dec .bd-detail { font-size: 12px; color: var(--text-3); }
+    .bon-dec .bd-erreur { color: #e98b7c; font-size: 12.5px; margin-top: 6px; }
+    .bon-dec .bd-label { font-size: 12px; color: var(--text-2); margin: 10px 0 4px; }
+    .bon-dec input {
+      width: 100%; box-sizing: border-box; padding: 9px 10px; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--bg-card2); color: var(--text);
+      font-family: var(--font); font-size: 15px;
+    }
+    .bon-dec .bd-ligne { display: flex; gap: 8px; }
+    .bon-dec .bd-modes { display: flex; flex-wrap: wrap; gap: 6px; }
+    .bon-dec .bd-actions { display: flex; gap: 8px; margin-top: 10px; align-items: center; flex-wrap: wrap; }
+    .bon-dec button {
+      padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--bg-card); color: var(--text-2); font-family: var(--font); font-size: 13px; cursor: pointer;
+    }
+    .bon-dec button.on { background: rgba(226,169,90,0.18); border: 1.5px solid var(--ek); color: var(--ek-dark); font-weight: 700; }
+    .bon-dec button.bd-principal { background: var(--ek); border-color: var(--ek); color: #1a1409; font-weight: 700; flex: 1; }
+
     .chips { display: flex; gap: 8px; margin-bottom: 10px; }
     .chip {
       flex: 1; display: flex; flex-direction: column; align-items: center; gap: 5px;
@@ -747,6 +773,9 @@ var SaisieAssistee = (function () {
           </div>
           <div id="contactSuggestions" class="ville-suggestions contact-suggestions"></div>
         </div>
+        <!-- Bon de commande en attente de solde (v22) : apparaît quand le nom tapé est
+             celui d'un bon de la Découverte dont il reste quelque chose à payer. -->
+        <div id="bonsDecouverte" class="bons-dec" style="display:none"></div>
         <div class="fr">
           <span class="fi">✉️</span>
           <div class="fb">
@@ -841,8 +870,8 @@ var SaisieAssistee = (function () {
   // Version de CETTE page — la même que VERSION dans sw.js, à incrémenter
   // ensemble (le banc serveur le vérifie). Affichée sous le titre avec celle du
   // registre, pour voir si le téléphone a bien quitté l'ancienne page.
-  var VERSION_PAGE = 'v21';
-  var DATE_PAGE = '07/12/2026 14:16';   // date et heure de la publication, à changer avec VERSION_PAGE
+  var VERSION_PAGE = 'v22';
+  var DATE_PAGE = '08/12/2026 16:07';   // date et heure de la publication, à changer avec VERSION_PAGE
 
   var URL_API_DEFAUT = 'https://script.google.com/macros/s/AKfycbwl4wyUyxOyrWVtXVvjoS-7LMqAULNaNBCAUdBZxRYTlFF3OVkjE0mWifOiG6oqK_h5Xg/exec';
 
@@ -1958,6 +1987,8 @@ var SaisieAssistee = (function () {
     communeRecherche = '';
     masquerSuggestionsContact();
     contactRecherche = '';
+    bonDecOuvert = '';
+    if (typeof majBonsDec === 'function') majBonsDec();
     idPanierActuel = null; // vente aboutie (ou formulaire remis à zéro) : prochaine vente, nouvel identifiant
     // Rafraîchit les totaux (nombre de pièces) du sélecteur point de vente
     var pdvSelect = document.getElementById('pointDeVente');
@@ -2159,6 +2190,7 @@ var SaisieAssistee = (function () {
         if (c[paire[0]] && !champ.value.trim()) champ.value = c[paire[0]];
       });
     masquerSuggestionsContact();
+    majBonsDec();   // le nom vient d'être posé sans frappe : l'encart du bon doit suivre
   }
 
   ['clientNom', 'clientPrenom'].forEach(function(id) {
@@ -2168,6 +2200,301 @@ var SaisieAssistee = (function () {
       setTimeout(masquerSuggestionsContact, 150); // laisse le clic sur une suggestion aboutir
     });
   });
+
+  /* ── Bon de commande en attente de solde (v22, 08/12/2026) ───────────────
+     Le solde d'un bon signé dans la Découverte (acompte versé, reste à la livraison)
+     ne se saisit PAS comme une vente : il s'inscrit sur le bon d'origine, et c'est le
+     script de la Découverte qui verse la vente au registre, met la carte Trello à jour
+     et envoie le reçu. Saisi ici comme une vente ordinaire, le bon resterait ouvert et
+     le CRM continuerait de réclamer un solde déjà payé.
+
+     Cette page et la Découverte sont servies par le MÊME site (frederic-aranaz.github.io) :
+     elles partagent la mémoire du téléphone. L'encart lit donc la clé, l'adresse et la
+     liste des bons que la Découverte y garde, et passe par SA file d'attente : un
+     encaissement qui ne part pas d'ici repart de la Découverte à sa prochaine ouverture,
+     avec le même identifiant (le script reconnaît un doublon). Aucune clé de plus. */
+  var DEC_URL_DEFAUT = 'https://script.google.com/macros/s/AKfycbw3cfEqn0p-OUw4Ur4AxoT38okfzZMi8b39WBhawWJ0vRCVebvD3T-UYTTGgjWKvEc-/exec';
+  var DEC_CLE = 'ekaye_decouverte_cle';
+  var DEC_URL = 'ekaye_decouverte_url_api';
+  var DEC_LISTES = 'ekaye_decouverte_listes';
+  var DEC_FILE_SOLDES = 'ekaye_decouverte_file_soldes';
+  var DEC_SAISISSEUR = 'ekaye_decouverte_saisisseur';
+  var DEC_PAR_LAM = 'Boutique LAM';
+  var DEC_MODES_REPLI = ['CB', 'Qonto', 'Espèces', 'Chèque', 'Virement', 'Stripe', 'PayPal'];
+  var bonsDec = [];
+  var modesDec = DEC_MODES_REPLI.slice();
+  var bonDecOuvert = '';
+  var modeDec = {};
+  var envoiDecEnCours = false;
+
+  function decJson(cle, defaut) {
+    try { var v = JSON.parse(localStorage.getItem(cle) || 'null'); return v === null ? defaut : v; }
+    catch (e) { return defaut; }
+  }
+  function decCle() { return (localStorage.getItem(DEC_CLE) || '').trim(); }
+  function decUrl() { return localStorage.getItem(DEC_URL) || DEC_URL_DEFAUT; }
+  function decCentimes(m) { return Math.round(Number(m || 0) * 100); }
+  function decEuros(m) {
+    return Number(m || 0).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' €';
+  }
+  function decMontant(texte) {
+    var t = String(texte || '').replace(/[\s  €]/g, '').replace(',', '.');
+    if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
+    return Math.round(Number(t) * 100) / 100;
+  }
+  function decSansAccents(t) {
+    return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  }
+  function decFile() { var f = decJson(DEC_FILE_SOLDES, []); return Array.isArray(f) ? f : []; }
+  function decSauverFile(file) {
+    try { localStorage.setItem(DEC_FILE_SOLDES, JSON.stringify(file)); return true; }
+    catch (e) { afficherMessage('Mémoire du téléphone pleine : encaissement NON gardé.', 'erreur'); return false; }
+  }
+
+  function decAppel(action, data) {
+    if (!decCle()) {
+      var errCle = new Error('Pas de clé de la Découverte sur cet appareil : ouvrez une fois la page Découverte ici.');
+      errCle.cleManquante = true;
+      return Promise.reject(errCle);
+    }
+    return fetch(decUrl(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: action, cle: decCle(), data: data })
+    })
+    .then(function(r) { return r.json(); })
+    .then(function(reponse) {
+      if (reponse && reponse.authRefusee) {
+        var err = new Error('Clé de la Découverte refusée : corrigez-la dans les réglages de la page Découverte.');
+        err.authRefusee = true;
+        throw err;
+      }
+      return reponse;
+    });
+  }
+
+  // Liste en cache d'abord (hors ligne), puis fraîche. On ne réécrit PAS le cache de la
+  // Découverte : c'est le sien, elle le tient à jour elle-même.
+  function decChargerBons() {
+    var cache = decJson(DEC_LISTES, null);
+    if (cache && Array.isArray(cache.bonsOuverts)) bonsDec = cache.bonsOuverts;
+    if (cache && Array.isArray(cache.modesPaiement)) modesDec = cache.modesPaiement;
+    majBonsDec();
+    if (!decCle()) return;
+    decAppel('getListes', null).then(function(r) {
+      if (r && Array.isArray(r.bonsOuverts)) bonsDec = r.bonsOuverts;
+      if (r && Array.isArray(r.modesPaiement)) modesDec = r.modesPaiement;
+      majBonsDec();
+      decViderFile();
+    }).catch(function() {});
+  }
+
+  // Reste affiché = reste du serveur, plus les suppléments et moins les versements
+  // encore dans la file (même calcul que la Découverte).
+  function decResteLocal(bon) {
+    var attente = decFile().filter(function(e) { return e.idFiche === bon.idFiche; })
+      .reduce(function(s, e) {
+        return s + decCentimes(e.montant) - (e.supplement ? decCentimes(e.supplement.montant) : 0);
+      }, 0);
+    return Math.max(decCentimes(bon.reste) - attente, 0) / 100;
+  }
+
+  // Même règle que la Découverte : au moins trois lettres, débuts de mots, sans accents.
+  function bonsDecCorrespondants() {
+    var mots = (decSansAccents(document.getElementById('clientNom').value) + ' ' +
+      decSansAccents(document.getElementById('clientPrenom').value))
+      .split(/[\s-]+/).filter(function(m) { return m.length >= 3; });
+    if (!mots.length) return [];
+    return bonsDec.filter(function(b) {
+      var siens = (decSansAccents(b.nom) + ' ' + decSansAccents(b.prenom)).split(/[\s-]+/).filter(Boolean);
+      return mots.some(function(m) { return siens.some(function(w) { return w.indexOf(m) === 0; }); });
+    });
+  }
+
+  function decSupplementSaisi() {
+    var m = document.getElementById('decSupMontant');
+    var l = document.getElementById('decSupLibelle');
+    if (!m || !m.value.trim()) return null;
+    return { montant: decMontant(m.value), libelle: (l ? l.value : '').trim() };
+  }
+
+  function majMontantDecAvecSupplement(idFiche) {
+    var bon = bonsDec.find(function(b) { return b.idFiche === idFiche; });
+    var champ = document.getElementById('decMontant');
+    if (!bon || !champ || champ.dataset.touche === '1') return;
+    var sup = decSupplementSaisi();
+    champ.value = decEuros(decResteLocal(bon) + (sup && sup.montant ? sup.montant : 0)).replace(' €', '').replace(/\s/g, '');
+  }
+
+  function majBonsDec() {
+    var box = document.getElementById('bonsDecouverte');
+    if (!box) return;
+    var file = decFile();
+    var html = bonsDecCorrespondants().map(function(b) {
+      var reste = decResteLocal(b);
+      var qui = [b.prenom, b.nom].filter(Boolean).join(' ');
+      var attente = file.filter(function(e) { return e.idFiche === b.idFiche; }).map(function(e) {
+        return '<div class="bd-detail">🕑 ' + decEuros(e.montant) + ' ' + echapperHtml(e.modePaiement || DEC_PAR_LAM) +
+          ' en attente d\'envoi</div>' + (e.derniereErreur ? '<div class="bd-erreur">⚠ ' + echapperHtml(e.derniereErreur) +
+          ' — à corriger depuis la page Découverte.</div>' : '');
+      }).join('');
+      var entete = '<div>Bon de commande <strong>' + echapperHtml(b.numeroBon) + '</strong> — ' + echapperHtml(qui) + '</div>' +
+        '<div class="bd-detail">' + echapperHtml([b.objet, b.date ? 'du ' + b.date : ''].filter(Boolean).join(' · ')) +
+        ' · total ' + decEuros(b.montantTotal) + ', déjà versé ' + decEuros(b.montantTotal - b.reste) + '</div>' +
+        (b.supplements || []).map(function(s) {
+          return '<div class="bd-detail">dont supplément : ' + echapperHtml(s.libelle) + ' ' + decEuros(s.montant) + '</div>';
+        }).join('') + attente;
+      if (decCentimes(reste) <= 0) return '<div class="bon-dec">' + entete + '<div>Plus rien à encaisser.</div></div>';
+      var corps;
+      if (bonDecOuvert === b.idFiche) {
+        corps = '<div class="bd-label">Montant encaissé (€)</div>' +
+          '<input type="text" id="decMontant" inputmode="decimal" autocomplete="off" value="' +
+          decEuros(reste).replace(' €', '').replace(/\s/g, '') + '" oninput="this.dataset.touche=\'1\'">' +
+          '<div class="bd-label">Supplément au bon — transport, option… (facultatif)</div>' +
+          '<div class="bd-ligne">' +
+          '<input type="text" id="decSupMontant" inputmode="decimal" autocomplete="off" placeholder="0,00" style="flex:0 0 32%"' +
+          ' oninput="majMontantDecAvecSupplement(\'' + b.idFiche + '\')">' +
+          '<input type="text" id="decSupLibelle" autocomplete="off" placeholder="Transport FedEx" style="flex:1"></div>' +
+          '<div class="bd-label">Mode de paiement</div>' +
+          '<div class="bd-modes">' + modesDec.concat([DEC_PAR_LAM]).map(function(m) {
+            return '<button type="button" class="' + (modeDec[b.idFiche] === m ? 'on' : '') +
+              '" onclick="choisirModeDec(\'' + b.idFiche + '\',\'' + m + '\')">' + echapperHtml(m) + '</button>';
+          }).join('') + '</div>' +
+          (modeDec[b.idFiche] === DEC_PAR_LAM
+            ? '<div class="bd-detail" style="margin-top:6px">La boutique saisit la vente dans SON registre ' +
+              '(Bénéficiaire : Frédéric). Ici, le bon est seulement marqué soldé : rien n\'est envoyé à votre ' +
+              'registre, la vente y arrive par l\'import LAM.</div>' : '') +
+          '<div class="bd-actions"><button type="button" class="bd-principal" onclick="validerSoldeDec(\'' + b.idFiche +
+          '\')">Encaisser sur le bon</button><button type="button" onclick="fermerSoldeDec()">Annuler</button></div>';
+      } else {
+        corps = '<div class="bd-actions"><div style="flex:1">Reste à payer <strong>' + decEuros(reste) +
+          '</strong></div><button type="button" onclick="ouvrirSoldeDec(\'' + b.idFiche + '\')">Encaisser le solde</button></div>' +
+          '<div class="bd-detail">À encaisser ici, pas comme une vente : le bon sera soldé et la vente versée au registre.</div>';
+      }
+      return '<div class="bon-dec">' + entete + corps + '</div>';
+    }).join('');
+    box.innerHTML = html;
+    box.style.display = html ? 'block' : 'none';
+  }
+
+  function ouvrirSoldeDec(idFiche) { bonDecOuvert = idFiche; majBonsDec(); }
+  function fermerSoldeDec() { bonDecOuvert = ''; majBonsDec(); }
+  function choisirModeDec(idFiche, mode) {
+    var gardes = ['decMontant', 'decSupMontant', 'decSupLibelle'].map(function(id) {
+      var c = document.getElementById(id);
+      return c ? { id: id, valeur: c.value, touche: c.dataset.touche } : null;
+    });
+    modeDec[idFiche] = mode;
+    majBonsDec();
+    gardes.forEach(function(g) {
+      var c = g && document.getElementById(g.id);
+      if (!c) return;
+      c.value = g.valeur;
+      if (g.touche) c.dataset.touche = g.touche;
+    });
+  }
+
+  function decIdEncaissement() {
+    var hasard = (window.crypto && crypto.getRandomValues)
+      ? Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(6)), function(x) { return ('0' + x.toString(16)).slice(-2); }).join('')
+      : Math.random().toString(16).slice(2, 14);
+    return 'S-V' + Date.now().toString(36) + '-' + hasard;
+  }
+
+  function validerSoldeDec(idFiche) {
+    var bon = bonsDec.find(function(b) { return b.idFiche === idFiche; });
+    if (!bon) return;
+    var montant = decMontant(document.getElementById('decMontant').value);
+    var sup = decSupplementSaisi();
+    var reste = decResteLocal(bon);
+    var mode = modeDec[idFiche];
+    if (montant === null || decCentimes(montant) <= 0) { afficherMessage('Montant encaissé illisible.', 'erreur'); return; }
+    if (sup && (sup.montant === null || decCentimes(sup.montant) <= 0)) { afficherMessage('Montant du supplément illisible.', 'erreur'); return; }
+    if (sup && !sup.libelle) { afficherMessage('Dites ce qu\'est le supplément (transport, option…).', 'erreur'); return; }
+    if (sup) reste = Math.round((reste + sup.montant) * 100) / 100;
+    if (decCentimes(montant) > decCentimes(reste)) {
+      afficherMessage(decEuros(montant) + ' dépasse le reste à payer (' + decEuros(reste) + ').' +
+        (sup ? '' : ' Transport ou option en plus ? Indiquez-le en supplément.'), 'erreur');
+      return;
+    }
+    if (!mode) { afficherMessage('Choisissez le mode de paiement du solde.', 'erreur'); return; }
+    if (!decCle()) {
+      afficherMessage('Pas de clé de la Découverte sur cet appareil : ouvrez une fois la page Découverte ici, puis revenez.', 'erreur');
+      return;
+    }
+    var qui = [bon.prenom, bon.nom].filter(Boolean).join(' ');
+    var parLam = mode === DEC_PAR_LAM;
+    if (!window.confirm((sup ? 'Ajouter ' + decEuros(sup.montant) + ' (' + sup.libelle + ') au bon, puis\n' : '') +
+        (parLam ? 'marquer ' + decEuros(montant) + ' encaissés PAR LA BOUTIQUE LAM sur le bon '
+                : 'encaisser ' + decEuros(montant) + ' ' + mode + ' sur le bon ') +
+        bon.numeroBon + ' (' + qui + ') ?')) return;
+
+    var enc = {
+      idEncaissement: decIdEncaissement(),
+      idFiche: idFiche, numeroBon: bon.numeroBon, qui: qui,
+      montant: montant, modePaiement: parLam ? '' : mode, parLam: parLam,
+      saisiPar: localStorage.getItem(DEC_SAISISSEUR) || 'Frédéric',
+      lieu: '', date: new Date().toISOString()
+    };
+    if (sup) enc.supplement = { montant: sup.montant, libelle: sup.libelle };
+    var file = decFile(); file.push(enc);
+    if (!decSauverFile(file)) return;
+    bonDecOuvert = '';
+    afficherMessage(decEuros(montant) + ' gardé pour le bon ' + bon.numeroBon + '. Envoi en cours…', 'attente');
+    majBonsDec();
+    decViderFile();
+  }
+
+  // Envoie la file de la Découverte, un encaissement à la fois. Un refus reste dans la
+  // file avec son message (la Découverte le montre et permet de le supprimer).
+  function decViderFile() {
+    if (envoiDecEnCours || !decFile().length || !decCle()) return;
+    envoiDecEnCours = true;
+    decEnvoyerPas(decFile().map(function(e) { return e.idEncaissement; }));
+  }
+
+  function decEnvoyerPas(ids) {
+    if (!ids.length) { envoiDecEnCours = false; majBonsDec(); return; }
+    var enc = decFile().find(function(e) { return e.idEncaissement === ids[0]; });
+    if (!enc || enc.derniereErreur) { decEnvoyerPas(ids.slice(1)); return; }
+    decAppel('encaisserSolde', enc)
+      .then(function(r) {
+        var file = decFile();
+        if (r && r.erreur) {
+          var e = file.find(function(x) { return x.idEncaissement === enc.idEncaissement; });
+          if (e) e.derniereErreur = r.erreur;
+          decSauverFile(file);
+          afficherMessage('Bon ' + enc.numeroBon + ' : encaissement refusé — ' + r.erreur, 'erreur');
+        } else {
+          decSauverFile(file.filter(function(x) { return x.idEncaissement !== enc.idEncaissement; }));
+          var bon = bonsDec.find(function(b) { return b.idFiche === enc.idFiche; });
+          if (bon && r && typeof r.reste === 'number') {
+            bon.reste = r.reste;
+            if (enc.supplement) bon.montantTotal = Math.round((bon.montantTotal + enc.supplement.montant) * 100) / 100;
+          }
+          bonsDec = bonsDec.filter(function(b) { return decCentimes(b.reste) > 0; });
+          var registreOk = r && (r.parLam || String(r.registre || '').indexOf('Versé') === 0);
+          afficherMessage('Bon ' + enc.numeroBon + ' : ' + decEuros(enc.montant) + ' inscrit' +
+            (r && decCentimes(r.reste) > 0 ? ', reste ' + decEuros(r.reste) : ', bon soldé') + '.' +
+            (r && r.dejaEnregistre ? '' : r && r.parLam ? ' Registre : par l\'import LAM.' :
+              (registreOk ? ' Vente versée au registre.' : ' Registre : NON versé (' + (r && r.registre || '?') + ').')) +
+            (r && r.recu ? ' Reçu envoyé au client.' : ''),
+            registreOk || (r && r.dejaEnregistre) ? 'ok' : 'erreur');
+        }
+        decEnvoyerPas(ids.slice(1));
+      })
+      .catch(function(err) {
+        envoiDecEnCours = false;
+        majBonsDec();
+        if (err && (err.authRefusee || err.cleManquante)) afficherMessage(err.message, 'erreur');
+        else afficherMessage('Pas de réseau : l\'encaissement est gardé et repartira (ici ou depuis la Découverte).', 'attente');
+      });
+  }
+
+  ['clientNom', 'clientPrenom'].forEach(function(id) {
+    document.getElementById(id).addEventListener('input', majBonsDec);
+  });
+  window.addEventListener('online', decViderFile);
 
   // Auto-sélection du contenu au focus sur les champs numériques
   document.addEventListener('focus', function(e) {
@@ -2275,6 +2602,7 @@ var SaisieAssistee = (function () {
   }
 
   chargerListes();
+  decChargerBons();
 </script>
 </body>
 </html>
