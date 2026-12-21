@@ -482,8 +482,8 @@ var SaisieAssistee = (function () {
 </div>
 
 <script>
-  var VERSION_PAGE = 'v19';
-  var DATE_PAGE = '21/12/2026 20:10';   // date et heure de la publication, à changer avec VERSION_PAGE
+  var VERSION_PAGE = 'v20';
+  var DATE_PAGE = '21/12/2026 20:53';   // date et heure de la publication, à changer avec VERSION_PAGE
   /* ══ Constantes partagées avec la page de vente et le pointage ═══════════ */
   var TYPE_SERIE = 'Série';
   var CLE_STOCKAGE = 'ekaye_vente_cle';
@@ -626,9 +626,17 @@ var SaisieAssistee = (function () {
        un bon de dépôt à soi-même n'a pas de sens. Un retour de dépôt se fait au
        classeur. */
     var destinations = (donnees.depotsFixes || []).filter(function(d) { return d !== 'Atelier'; });
-    dest.innerHTML = destinations.map(function(d) {
-      return '<option value="' + echapper(d) + '">' + echapper(d) + '</option>';
-    }).join('');
+    /* RIEN n'est présélectionné : la destination est un choix, pas un défaut. Jusqu'au
+       21/12/2026 le menu s'ouvrait sur le premier dépôt de la liste, et ce soir-là un
+       carton de 8 pièces destiné aux Audacieuses Vichy est parti au registre vers LAM —
+       personne n'avait touché au menu, et rien, ni à la validation ni sur l'écran de
+       confirmation, ne l'a signalé. Une ligne d'invite qui ne vaut aucune destination
+       oblige à se prononcer ; le refus du bouton plus bas rattrape qui passe outre.
+       Elle est `disabled` : on en sort, on n'y revient pas par mégarde. */
+    dest.innerHTML = '<option value="" disabled selected>Choisir la destination…</option>'
+      + destinations.map(function(d) {
+          return '<option value="' + echapper(d) + '">' + echapper(d) + '</option>';
+        }).join('');
 
     var depart = document.getElementById('departSerie');
     depart.innerHTML = (donnees.pointsDeVenteSerie || []).map(function(d) {
@@ -654,6 +662,14 @@ var SaisieAssistee = (function () {
     choix.depot = document.getElementById('destination').value;
     choix.date = document.getElementById('dateEnvoi').value;
     choix.departSerie = document.getElementById('departSerie').value;
+    /* Avant la date, parce que c'est le premier champ — et parce que c'est celui qui
+       a coûté le plus cher. */
+    if (!choix.depot) {
+      bandeau('Destination manquante',
+        'Choisissez où ce carton part. Rien n\'est présélectionné : un défaut muet a '
+        + 'déjà fait partir un carton au mauvais dépôt.', 'alerte');
+      return;
+    }
     if (!choix.date) {
       bandeau('Date manquante', "Sans date, le bon de dépôt ne saurait pas quelle "
         + 'livraison il atteste.', 'alerte');
