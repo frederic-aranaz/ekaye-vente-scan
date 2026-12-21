@@ -482,8 +482,8 @@ var SaisieAssistee = (function () {
 </div>
 
 <script>
-  var VERSION_PAGE = 'v18';
-  var DATE_PAGE = '07/12/2026 14:16';   // date et heure de la publication, à changer avec VERSION_PAGE
+  var VERSION_PAGE = 'v19';
+  var DATE_PAGE = '21/12/2026 20:10';   // date et heure de la publication, à changer avec VERSION_PAGE
   /* ══ Constantes partagées avec la page de vente et le pointage ═══════════ */
   var TYPE_SERIE = 'Série';
   var CLE_STOCKAGE = 'ekaye_vente_cle';
@@ -753,6 +753,68 @@ var SaisieAssistee = (function () {
     try { localStorage.removeItem(CARTON_STOCKAGE); } catch (e) {}
   }
 
+  /* La mémoire du téléphone n'est pas une preuve. Entre l'écriture de l'envoi et la
+     réouverture de la page, le registre a pu bouger sans que cet appareil en sache
+     rien : un retrait au classeur, une annulation depuis un autre téléphone. Le bilan
+     rouvert montrait alors un envoi intact et un bouton « Sortir le bon » qui ouvrait
+     l'inventaire sur un couple dépôt + date devenu vide — le filtre de date ne
+     s'appliquant plus, c'est le stock ENTIER du dépôt qui sortait sous les traits d'un
+     bon de dépôt. Vu le 21/12/2026 : un carton de 8 pièces écrit pour LAM, réexpédié
+     aux Audacieuses Vichy, et le téléphone proposant toujours le bon de LAM — 128
+     pièces et 8 722 € au lieu de 8 pièces et 892 €.
+
+     On confronte donc le carton mémorisé au stock que `charger` vient de recevoir :
+     une pièce de cet envoi doit être, MAINTENANT, à sa destination et à sa date. Rien
+     de plus n'est demandé au serveur — le dépôt et la date de dépôt sont déjà sur
+     chaque ligne du stock, comme pour la liste du retrait. */
+  function confronterAuStock(liste, ch) {
+    var depot = String((ch && ch.depot) || '').trim();
+    var date = (ch && ch.date) || '';
+    var presentes = [], deplacees = [], disparues = [], ou = {};
+
+    (liste || []).forEach(function(e) {
+      var memeId = (donnees.lignes || []).filter(function(l) {
+        return normaliserCode(l.id) === normaliserCode(e.id);
+      });
+      /* Plus aucune ligne : vendue, ou sortie du stock. */
+      if (!memeId.length) { disparues.push(e); return; }
+
+      /* Un modèle en série se juge sur le DÉPÔT seul. Sa ligne porte la date du
+         dernier envoi arrivé à ce dépôt : un second carton de socles réécrit la date
+         du premier, et compter la date ferait déclarer disparu un envoi bien présent. */
+      var surPlace = memeId.filter(function(l) {
+        if (String(l.depot || '').trim() !== depot) return false;
+        return e.type === TYPE_SERIE || (l.dateDepot || '') === date;
+      })[0];
+      if (surPlace) { presentes.push(e); return; }
+
+      deplacees.push(e);
+      /* Où elle est passée. Une pièce unique n'a qu'une ligne, donc une seule réponse
+         possible ; une série vit à plusieurs dépôts à la fois, on ne lui en invente pas. */
+      if (e.type !== TYPE_SERIE && memeId.length === 1) {
+        var la = String(memeId[0].depot || '').trim() || 'sans dépôt';
+        ou[la] = (ou[la] || 0) + 1;
+      }
+    });
+
+    return {
+      presentes: presentes, deplacees: deplacees, disparues: disparues,
+      manquantes: deplacees.length + disparues.length, ou: ou
+    };
+  }
+
+  /* « Elles sont maintenant à X » seulement si elles y sont TOUTES : une énumération
+     de dépôts devant un carton ouvert ne renseigne personne. */
+  function phraseOu(etat) {
+    var lieux = Object.keys(etat.ou);
+    if (lieux.length !== 1 || etat.ou[lieux[0]] !== etat.deplacees.length) return '';
+    return ' Elles sont maintenant à <strong>' + echapper(lieux[0]) + '</strong>.';
+  }
+
+  function nommer(liste) {
+    return echapper(liste.map(function(e) { return e.designation || e.id; }).join(', '));
+  }
+
   function reprendreCarton() {
     var brut = null;
     try { brut = localStorage.getItem(CARTON_STOCKAGE); } catch (e) {}
@@ -771,12 +833,63 @@ var SaisieAssistee = (function () {
     document.getElementById('departSerie').value = choix.departSerie || 'Atelier';
 
     /* Déjà écrit : on rouvre son BILAN, pas son carton. Le bon reste à sortir, et
-       l'envoi reste annulable — c'est exactement l'écran qu'on avait quitté. */
+       l'envoi reste annulable — c'est exactement l'écran qu'on avait quitté. Mais on
+       ne le rouvre qu'après avoir vérifié qu'il existe toujours. */
     if (cartonEcrit && cartonEcrit.ok) {
+      var etat = confronterAuStock(carton, choix);
+
+      /* Plus une seule pièce à cette destination et à cette date : l'envoi a été
+         défait ailleurs. Ni bilan, ni — surtout — bouton de bon. */
+      if (!etat.presentes.length) {
+        var combien = resume(carton);
+        var versQui = echapper(choix.depot || '?');
+        var leJour = echapper(dateFr(choix.date));
+        var ouElles = phraseOu(etat);
+        var horsStock = etat.disparues.length;
+        oublierCarton();
+        choix = { depot: '', date: '', departSerie: '' };
+        document.getElementById('dateEnvoi').value = '';
+        preparerEcranPrepa();
+        bandeau("Cet envoi n'est plus dans le registre",
+          combien + ' pour ' + versQui + ', au ' + leJour + ', avaient bien été '
+          + "écrites — mais le registre ne les y annonce plus : l'envoi a été annulé "
+          + 'depuis, au classeur ou depuis un autre appareil.' + ouElles
+          + (horsStock ? ' ' + horsStock + (horsStock > 1
+              ? " ne sont plus en stock" : " n'est plus en stock")
+              + ' (vendue ou retirée).' : '')
+          + "<br>Son bon de dépôt n'atteste plus rien : il n'est pas proposé. Pour la "
+          + "livraison réelle, le bon se sort de l'inventaire, filtré sur SON dépôt et "
+          + 'SA date.',
+          'alerte', 'Compris', cacherBandeau);
+        return;
+      }
+
       rendreBilan(cartonEcrit);
+
+      /* Partiellement défait : le bon reste utile — il ne portera que ce qui est
+         réellement à destination — mais le bilan, lui, montre le carton d'origine. On
+         nomme donc ce qui en est sorti, AVANT de faire signer quoi que ce soit. */
+      if (etat.manquantes) {
+        bandeau('Cet envoi a changé depuis',
+          resume(carton) + ' avaient été écrites pour ' + echapper(choix.depot || '?')
+          + ', au ' + echapper(dateFr(choix.date)) + '. Le registre n\'en annonce plus '
+          + 'que ' + etat.presentes.length + ' : '
+          + nommer(etat.deplacees.concat(etat.disparues))
+          + (etat.manquantes > 1 ? ' sont sorties' : ' est sortie') + ' de cet envoi '
+          + 'depuis.<br>Le bon ne portera que ce qui est réellement à destination ; le '
+          + "bilan ci-dessous, lui, montre le carton d'origine.",
+          'alerte', 'Préparer un autre envoi', function() {
+            oublierCarton();
+            cacherBandeau();
+            charger(false);
+          });
+        return;
+      }
+
       bandeau('Cet envoi est déjà enregistré',
         resume(carton) + ' pour ' + echapper(choix.depot || '?') + ', au '
-        + echapper(dateFr(choix.date)) + ', ont bien été écrites dans le registre. '
+        + echapper(dateFr(choix.date)) + ', ont bien été écrites dans le registre, et '
+        + 'le registre les y annonce toujours. '
         + 'Vous aviez quitté la page avant de sortir le bon.',
         'ok', 'Préparer un autre envoi', function() {
           oublierCarton();
